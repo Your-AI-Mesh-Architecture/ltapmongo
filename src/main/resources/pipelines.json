@@ -1,0 +1,49 @@
+[
+  {
+    "name": "orders",
+    "source": { "type": "demo", "count": 25, "intervalMillis": 300 },
+    "queuePath": "data/queues/orders",
+    "maxBatchSize": 10,
+    "maxBatchAgeMillis": 2000,
+    "sinks": [
+      {
+        "name": "a",
+        "transform": {
+          "type": "map",
+          "fields": {
+            "order_id":       { "type": "j/fld", "field": "orderId" },
+            "customer_upper": { "type": "j/upper", "value": { "type": "j/fld", "field": "customer" } },
+            "amount":         { "type": "j/fld", "field": "amount" },
+            "items":          { "type": "j/fld", "field": "items" }
+          }
+        },
+        "target": {
+          "type": "delta",
+          "path": "data/delta-table-a-typed",
+          "schema": {
+            "order_id":       "long",
+            "customer_upper": "string",
+            "amount":         "double",
+            "items":          "json"
+          },
+          "partitionBy": ["_operation"]
+        }
+      },
+      {
+        "name": "b",
+        "transform": {
+          "type": "explode",
+          "path": "items",
+          "as": "item",
+          "fields": {
+            "order_id":       { "type": "j/fld", "field": "orderId" },
+            "customer_upper": { "type": "j/upper", "value": { "type": "j/fld", "field": "customer" } },
+            "sku":            { "type": "j/fld", "field": "item.sku" },
+            "qty":            { "type": "j/fld", "field": "item.qty" }
+          }
+        },
+        "target": { "type": "delta", "path": "data/delta-table-b" }
+      }
+    ]
+  }
+]

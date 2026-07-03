@@ -1,0 +1,16 @@
+# sbt / build output
+target/
+project/target/
+project/project/
+
+# runtime output (durable queues, checkpoints, demo Delta tables)
+data/
+
+# IDE / tooling
+.idea/
+.bsp/
+.metals/
+.bloop/
+
+# OS
+.DS_Store

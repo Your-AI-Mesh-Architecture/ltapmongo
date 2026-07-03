@@ -1,0 +1,643 @@
+<title>ltapmongo · Architecture Flow</title>
+<style>
+  :root {
+    --ground: #0E1B22;
+    --surface: #13232B;
+    --surface-2: #172C35;
+    --text: #E8EDE9;
+    --muted: #86A0A6;
+    --hairline: #274049;
+    --accent: #F2A65A;   /* amber signal */
+    --accent-2: #4FB0A5; /* phosphor teal */
+
+    --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+    --grotesque: "Helvetica Neue", Arial, system-ui, sans-serif;
+    --serif: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--text);
+    font-family: var(--serif);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    background-image:
+      radial-gradient(circle at 18% -10%, rgba(79,176,165,0.10), transparent 45%),
+      radial-gradient(circle at 92% 8%, rgba(242,166,90,0.07), transparent 40%);
+    background-attachment: fixed;
+  }
+
+  .wrap {
+    max-width: 1000px;
+    margin: 0 auto;
+    padding: 0 24px 96px;
+  }
+
+  /* ---- shared type utilities ---- */
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.28em;
+    text-transform: uppercase;
+    color: var(--accent-2);
+    margin: 0;
+  }
+
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    border-bottom: 1px solid var(--hairline);
+    padding-bottom: 14px;
+    margin: 88px 0 36px;
+  }
+  .section-head .idx {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--accent);
+    letter-spacing: 0.1em;
+  }
+  .section-head h2 {
+    font-family: var(--grotesque);
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+    font-size: clamp(20px, 3vw, 30px);
+    margin: 0;
+  }
+
+  /* ---- hero ---- */
+  .hero {
+    padding: 72px 0 8px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .hero h1 {
+    font-family: var(--grotesque);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.02;
+    font-size: clamp(38px, 8vw, 82px);
+    margin: 20px 0 24px;
+    text-transform: uppercase;
+  }
+  .hero h1 .amber { color: var(--accent); }
+  .hero .lede {
+    font-size: clamp(17px, 2.2vw, 21px);
+    color: var(--text);
+    max-width: 62ch;
+    margin: 0 0 32px;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 0 0 44px;
+  }
+  .chip {
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    border: 1px solid var(--hairline);
+    border-radius: 2px;
+    padding: 5px 10px;
+    background: var(--surface);
+  }
+
+  /* ---- flow diagram ---- */
+  .flow {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-top: 44px;
+  }
+  .node {
+    width: 100%;
+    max-width: 520px;
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 4px;
+    padding: 16px 20px;
+    text-align: center;
+  }
+  .node .n-label {
+    font-family: var(--mono);
+    font-size: 14px;
+    letter-spacing: 0.06em;
+    color: var(--text);
+    font-weight: 600;
+  }
+  .node .n-sub {
+    font-family: var(--serif);
+    font-size: 13.5px;
+    color: var(--muted);
+    margin-top: 4px;
+  }
+  .node.hub {
+    border-color: var(--accent);
+    background: linear-gradient(180deg, var(--surface-2), var(--surface));
+    box-shadow: 0 0 0 1px rgba(242,166,90,0.15), 0 8px 40px -18px rgba(242,166,90,0.5);
+  }
+  .node.hub .n-label { color: var(--accent); }
+  .node.terminal { border-color: var(--accent-2); }
+  .node.terminal .n-label { color: var(--accent-2); }
+
+  /* connectors */
+  .link {
+    position: relative;
+    width: 2px;
+    height: 56px;
+    background: linear-gradient(180deg, var(--hairline), var(--accent-2));
+    overflow: visible;
+  }
+  .link::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 0;
+    width: 9px;
+    height: 9px;
+    margin-left: -4.5px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 10px 2px rgba(242,166,90,0.7);
+    animation: travel 2.6s linear infinite;
+  }
+  .link.delay::after { animation-delay: 1.3s; }
+  .link .link-label {
+    position: absolute;
+    left: 16px;
+    top: 50%;
+    transform: translateY(-50%);
+    white-space: nowrap;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+  }
+  @keyframes travel {
+    0%   { top: -4px; opacity: 0; }
+    12%  { opacity: 1; }
+    88%  { opacity: 1; }
+    100% { top: calc(100% - 4px); opacity: 0; }
+  }
+
+  /* fan-out fork */
+  .fork {
+    position: relative;
+    width: 100%;
+    max-width: 620px;
+    height: 40px;
+  }
+  .fork::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 25%;
+    right: 25%;
+    height: 2px;
+    background: var(--hairline);
+  }
+  .fork .stem {
+    position: absolute;
+    top: -2px;
+    left: 50%;
+    width: 2px;
+    height: 2px;
+    margin-left: -1px;
+  }
+  .fork .drop {
+    position: absolute;
+    top: 0;
+    width: 2px;
+    height: 40px;
+    background: linear-gradient(180deg, var(--hairline), var(--accent-2));
+  }
+  .fork .drop.l { left: 25%; }
+  .fork .drop.r { right: 25%; }
+  .fork .fork-label {
+    position: absolute;
+    top: -22px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+    white-space: nowrap;
+  }
+
+  .branches {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 28px;
+    width: 100%;
+    max-width: 720px;
+  }
+  .leg {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+  }
+  .leg .leg-tag {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 12px;
+  }
+  .pill {
+    width: 100%;
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 3px;
+    padding: 11px 12px;
+    text-align: center;
+  }
+  .pill .p-label {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--text);
+    font-weight: 600;
+  }
+  .pill .p-sub {
+    font-family: var(--serif);
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  .pill.end { border-color: var(--accent-2); }
+  .pill.end .p-label { color: var(--accent-2); }
+  .drop-arrow {
+    width: 2px;
+    height: 22px;
+    background: var(--hairline);
+  }
+
+  /* ---- stages (ordered pipeline) ---- */
+  .stage {
+    display: grid;
+    grid-template-columns: 64px 1fr;
+    gap: 20px;
+    padding: 26px 0;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .stage .s-num {
+    font-family: var(--mono);
+    font-size: 30px;
+    font-weight: 500;
+    color: var(--accent);
+    line-height: 1;
+  }
+  .stage h3 {
+    font-family: var(--grotesque);
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    font-size: 19px;
+    margin: 0 0 6px;
+    text-transform: uppercase;
+  }
+  .stage p { margin: 0 0 10px; color: var(--text); max-width: 68ch; }
+  .stage .files {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+    letter-spacing: 0.02em;
+  }
+  .stage .files b { color: var(--accent-2); font-weight: 500; }
+
+  /* ---- guarantees cards ---- */
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 18px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-left: 3px solid var(--accent);
+    border-radius: 4px;
+    padding: 22px;
+  }
+  .card h4 {
+    font-family: var(--grotesque);
+    font-weight: 700;
+    font-size: 16px;
+    margin: 0 0 8px;
+    letter-spacing: 0.01em;
+  }
+  .card p { margin: 0; font-size: 14.5px; color: var(--muted); }
+  .card code {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--accent-2);
+    background: rgba(79,176,165,0.08);
+    padding: 1px 5px;
+    border-radius: 2px;
+  }
+
+  /* ---- jflow vocabulary ---- */
+  .dsl {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .token {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--text);
+    border: 1px solid var(--hairline);
+    background: var(--surface);
+    border-radius: 2px;
+    padding: 6px 11px;
+  }
+  .token span { color: var(--accent); }
+  .dsl-note {
+    font-size: 14.5px;
+    color: var(--muted);
+    margin: 18px 0 0;
+    max-width: 70ch;
+  }
+
+  /* ---- component table ---- */
+  .table-scroll { overflow-x: auto; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+    min-width: 520px;
+  }
+  th, td {
+    text-align: left;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--hairline);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent-2);
+    font-weight: 500;
+  }
+  td.concept { font-family: var(--grotesque); font-weight: 600; white-space: nowrap; }
+  td.files { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
+
+  /* ---- footnote ---- */
+  .note {
+    margin-top: 80px;
+    padding: 20px 22px;
+    border: 1px dashed var(--hairline);
+    border-radius: 4px;
+    background: rgba(242,166,90,0.04);
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .note b { color: var(--accent); font-family: var(--grotesque); }
+
+  a { color: var(--accent-2); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+  @media (max-width: 640px) {
+    .cards { grid-template-columns: 1fr; }
+    .branches { grid-template-columns: 1fr; }
+    .fork { display: none; }
+    .stage { grid-template-columns: 48px 1fr; gap: 14px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .link::after { animation: none; top: 50%; }
+  }
+</style>
+
+<div class="wrap">
+
+  <header class="hero">
+    <p class="eyebrow">Architecture · ltapmongo</p>
+    <h1>One log in.<br>Many tables out.<br><span class="amber">Nothing counted twice.</span></h1>
+    <p class="lede">A single-node, config-driven pipeline in Scala. One source feeds a durable
+      Chronicle Queue; the queue fans out to many independent Pekko streams, each transforming JSON
+      and committing to its own Delta table with exactly-once semantics — no Spark, no broker, no network.</p>
+    <div class="chips">
+      <span class="chip">Scala 2.13</span>
+      <span class="chip">Apache Pekko Streams</span>
+      <span class="chip">Chronicle Queue</span>
+      <span class="chip">Delta Kernel 4.0</span>
+      <span class="chip">MongoDB CDC</span>
+      <span class="chip">json4s · jflow DSL</span>
+    </div>
+
+    <div class="flow" role="img" aria-label="Data flow: source publishes to a durable Chronicle Queue, which fans out to two independent sink streams — a map transform to Delta table A and an explode transform to Delta table B.">
+      <div class="node">
+        <div class="n-label">SOURCE</div>
+        <div class="n-sub">Mongo change stream · MySQL binlog · demo publisher</div>
+      </div>
+
+      <div class="link"><span class="link-label">publish(json, sourceEventId)</span></div>
+
+      <div class="node hub">
+        <div class="n-label">CHRONICLE QUEUE</div>
+        <div class="n-sub">durable, memory-mapped append log — one writer, many tailers</div>
+      </div>
+
+      <div class="link delay"></div>
+
+      <div class="fork" aria-hidden="true">
+        <span class="fork-label">fan-out · one read → N tailers</span>
+        <span class="drop l"></span>
+        <span class="drop r"></span>
+      </div>
+
+      <div class="branches">
+        <div class="leg">
+          <div class="leg-tag">Sink A — stream</div>
+          <div class="pill"><div class="p-label">tailer + source</div><div class="p-sub">resume at lastCommitted&nbsp;+&nbsp;1</div></div>
+          <div class="drop-arrow"></div>
+          <div class="pill"><div class="p-label">map transform</div><div class="p-sub">jflow fields · 1 → 1 doc</div></div>
+          <div class="drop-arrow"></div>
+          <div class="pill"><div class="p-label">groupedWithin</div><div class="p-sub">batch on count OR age</div></div>
+          <div class="drop-arrow"></div>
+          <div class="pill end"><div class="p-label">DELTA TABLE A</div><div class="p-sub">1 batch = 1 commit</div></div>
+        </div>
+
+        <div class="leg">
+          <div class="leg-tag">Sink B — stream</div>
+          <div class="pill"><div class="p-label">tailer + source</div><div class="p-sub">own offset · own thread</div></div>
+          <div class="drop-arrow"></div>
+          <div class="pill"><div class="p-label">explode transform</div><div class="p-sub">jflow fields · 1 → N docs</div></div>
+          <div class="drop-arrow"></div>
+          <div class="pill"><div class="p-label">groupedWithin</div><div class="p-sub">batch on count OR age</div></div>
+          <div class="drop-arrow"></div>
+          <div class="pill end"><div class="p-label">DELTA TABLE B</div><div class="p-sub">idempotent by index</div></div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <section>
+    <div class="section-head">
+      <span class="idx">§ 01</span>
+      <h2>The path of one message</h2>
+    </div>
+
+    <div class="stage">
+      <div class="s-num">01</div>
+      <div>
+        <h3>Produce</h3>
+        <p>A producer watches an upstream system and publishes each change as a JSON envelope to the
+          queue. The Mongo producer opens a change stream with <code>UPDATE_LOOKUP</code>, publishes
+          the full post-image, then checkpoints its resume token — at-least-once from the source, with
+          the token carried through as a stable <code>sourceEventId</code> for downstream dedup.</p>
+        <p class="files"><b>producer/</b> Source.scala · MongoChangeStreamProducer · DemoProducer · CheckpointStore</p>
+      </div>
+    </div>
+
+    <div class="stage">
+      <div class="s-num">02</div>
+      <div>
+        <h3>Persist</h3>
+        <p>Chronicle Queue is the durable, crash-recoverable store: an embedded, memory-mapped append
+          log on local disk. One appender writes; any number of named tailers read independently and
+          track their own position — no broker, no network, single process.</p>
+        <p class="files"><b>queue/</b> JsonQueueStore.scala · model/QueueMessage.scala</p>
+      </div>
+    </div>
+
+    <div class="stage">
+      <div class="s-num">03</div>
+      <div>
+        <h3>Read</h3>
+        <p>Each sink gets its own <code>ChronicleQueueSource</code> — a demand-driven Pekko
+          <code>GraphStage</code> over a named tailer. It emits one indexed message per unit of
+          downstream demand, so the whole graph backpressures naturally instead of busy-spinning. On
+          start it jumps the tailer to <code>lastCommitted + 1</code> for crash-safe resume.</p>
+        <p class="files"><b>queue/</b> ChronicleQueueSource.scala · ConsumerOffsetStore.scala</p>
+      </div>
+    </div>
+
+    <div class="stage">
+      <div class="s-num">04</div>
+      <div>
+        <h3>Transform &amp; batch</h3>
+        <p>The stream applies a <code>Transform</code> via <code>mapConcat</code> — <code>map</code>
+          (one document out) or <code>explode</code> (one per array element, zero on a missing array).
+          Fields are built by the composable jflow expression DSL. <code>groupedWithin</code> then
+          batches by count OR elapsed age, whichever trips first, and flushes the final partial batch
+          on a clean stop.</p>
+        <p class="files"><b>transform/</b> Transform.scala · <b>jflow/json/</b> FieldExpr.scala · ProcessingPipeline.scala</p>
+      </div>
+    </div>
+
+    <div class="stage">
+      <div class="s-num">05</div>
+      <div>
+        <h3>Commit</h3>
+        <p>Each batch becomes exactly one Delta Kernel transaction: build Parquet → generate append
+          actions → commit as a new table version (no Spark). The batch's max Chronicle index is the
+          transaction id, so a replay after a crash is silently ignored. After the commit succeeds, that
+          index is fsync'd to the offset store.</p>
+        <p class="files"><b>delta/</b> DeltaBatchWriter.scala · InMemoryColumnarBatch · writer/Writer.scala</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <span class="idx">§ 02</span>
+      <h2>What the design guarantees</h2>
+    </div>
+    <div class="cards">
+      <div class="card">
+        <h4>Exactly-once, queue → Delta</h4>
+        <p>The batch's max Chronicle index is passed as <code>withTransactionId</code>. Delta records
+          the highest committed version per app id and rejects anything at or below it, so a replayed
+          batch produces no duplicate rows.</p>
+      </div>
+      <div class="card">
+        <h4>Backpressure, not polling</h4>
+        <p>The source emits only on <code>onPull</code> and reschedules a poll timer when the queue is
+          empty. Slow Delta commits throttle the reader automatically — there is no busy-spin.</p>
+      </div>
+      <div class="card">
+        <h4>Fan-out to independent legs</h4>
+        <p>One source read serves every sink. Each sink runs as its own stream, thread, tailer, offset,
+          transform, and Delta table — one leg failing or lagging never blocks another.</p>
+      </div>
+      <div class="card">
+        <h4>Crash-safe resume</h4>
+        <p>The committed index is fsync'd <em>after</em> the Delta commit. On restart the tailer
+          resumes just past it; a crash in the gap only re-emits a few messages, which Delta then
+          de-dupes.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <span class="idx">§ 03</span>
+      <h2>The jflow transform vocabulary</h2>
+    </div>
+    <div class="dsl">
+      <span class="token"><span>j/</span>fld</span>
+      <span class="token"><span>j/</span>const</span>
+      <span class="token"><span>j/</span>upper</span>
+      <span class="token"><span>j/</span>lower</span>
+      <span class="token"><span>j/</span>trim</span>
+      <span class="token"><span>j/</span>length</span>
+      <span class="token"><span>j/</span>substring</span>
+      <span class="token"><span>j/</span>replace</span>
+      <span class="token"><span>j/</span>replaceRegex</span>
+      <span class="token"><span>j/</span>concat</span>
+      <span class="token"><span>j/</span>prefix</span>
+      <span class="token"><span>j/</span>obj</span>
+      <span class="token"><span>j/</span>arr</span>
+      <span class="token"><span>j/</span>add</span>
+      <span class="token"><span>j/</span>toNumber</span>
+      <span class="token"><span>j/</span>arrayReduce</span>
+    </div>
+    <p class="dsl-note">Every polymorphic config section — the source, each sink's transform and target,
+      and each nested expression — is resolved by json4s <code style="font-family:var(--mono);color:var(--accent-2)">@JsonTypeHint</code>
+      dispatch on a <code style="font-family:var(--mono);color:var(--accent-2)">"type"</code> field, so the
+      whole topology is one JSON file and the DSL composes into <code style="font-family:var(--mono);color:var(--accent-2)">map</code>
+      and <code style="font-family:var(--mono);color:var(--accent-2)">explode</code> transforms.</p>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <span class="idx">§ 04</span>
+      <h2>Where to look in the code</h2>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Concern</th><th>Files</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="concept">Entry &amp; wiring</td><td class="files">Main.scala</td></tr>
+          <tr><td class="concept">Topology config</td><td class="files">config/PipelineConfig.scala · config/PipelineFormats.scala · resources/pipelines.json</td></tr>
+          <tr><td class="concept">Sources</td><td class="files">producer/Source.scala · MongoChangeStreamProducer · MySqlBinlogProducer · DemoProducer</td></tr>
+          <tr><td class="concept">Durable queue</td><td class="files">queue/JsonQueueStore.scala · model/QueueMessage.scala</td></tr>
+          <tr><td class="concept">Stream source</td><td class="files">queue/ChronicleQueueSource.scala</td></tr>
+          <tr><td class="concept">Stream graph</td><td class="files">ProcessingPipeline.scala</td></tr>
+          <tr><td class="concept">Transforms + DSL</td><td class="files">transform/Transform.scala · jflow/json/FieldExpr.scala</td></tr>
+          <tr><td class="concept">Delta writer</td><td class="files">delta/DeltaBatchWriter.scala · delta/InMemoryColumnarBatch.scala</td></tr>
+          <tr><td class="concept">Offsets &amp; checkpoints</td><td class="files">queue/ConsumerOffsetStore.scala · producer/CheckpointStore.scala</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="note">
+    <b>Heads-up:</b> the repo's <span style="font-family:var(--mono)">README.md</span> describes an
+    earlier single-source, single-sink build (the <span style="font-family:var(--mono)">StubJsonProcessor</span>).
+    The diagram above reflects the current multi-pipeline, multi-sink, config-driven code — one source
+    fans out to many independent transform-and-write legs.
+  </div>
+
+</div>

@@ -1,0 +1,147 @@
+# ltapmongo on Kubernetes.
+#
+#   kubectl apply -f k8s/deployment.yaml
+#
+# The pipeline topology lives in the ConfigMap below in plain YAML — the app converts
+# YAML to JSON internally, so everything the JSON config supports (typed schemas,
+# partitionBy, hadoopConf, checkpointStore) works here unchanged.
+#
+# IMPORTANT: this app is single-node by design (embedded Chronicle Queue, one writer).
+# Keep replicas: 1 and strategy: Recreate — two pods must never share the data volume.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ltapmongo-config
+  labels:
+    app: ltapmongo
+data:
+  pipelines.yaml: |
+    checkpointStore:
+      type: mongodb
+      uriEnv: MONGO_URI
+      database: test
+      collection: pipeline_checkpoints
+
+    pipelines:
+      - name: orders
+        source:
+          type: mongodb
+          uriEnv: MONGO_URI
+          database: test
+          collection: orders
+        queuePath: /app/data/queues/orders
+        maxBatchSize: 10
+        maxBatchAgeMillis: 5000
+        sinks:
+          - name: typed
+            transform:
+              type: map
+              fields:
+                customer: { type: j/fld, field: document.customer }
+                amount:   { type: j/fld, field: document.amount }
+                items:    { type: j/fld, field: document.items }
+            target:
+              type: delta
+              # Local (PVC) output; for cloud storage use a URI instead, e.g.:
+              #   path: s3a://my-bucket/tables/orders
+              #   hadoopConf:
+              #     fs.s3a.aws.credentials.provider: com.amazonaws.auth.DefaultAWSCredentialsProviderChain
+              # (requires the matching Hadoop connector jar — see README "Cloud output")
+              path: /app/data/delta/orders
+              schema:
+                customer: string
+                amount: double
+                items: json
+              partitionBy: [_operation]
+---
+# Placeholder for local testing only — in a real cluster create the secret out-of-band:
+#   kubectl create secret generic ltapmongo-secrets \
+#     --from-literal=mongo-uri='mongodb+srv://user:pass@cluster/...'
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ltapmongo-secrets
+  labels:
+    app: ltapmongo
+type: Opaque
+stringData:
+  mongo-uri: "mongodb://mongodb.default.svc.cluster.local:27017"
+---
+# Durable home for the Chronicle queue, checkpoints (when using the file backend),
+# and Delta output when not writing to cloud storage.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ltapmongo-data
+  labels:
+    app: ltapmongo
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ltapmongo
+  labels:
+    app: ltapmongo
+spec:
+  replicas: 1              # single-writer embedded queue — never scale this out
+  strategy:
+    type: Recreate         # old pod must release the volume/queue before the new one starts
+  selector:
+    matchLabels:
+      app: ltapmongo
+  template:
+    metadata:
+      labels:
+        app: ltapmongo
+    spec:
+      # SIGTERM (k8s default) triggers the graceful drain: producers stop, the final
+      # partial batch commits to Delta, offsets are persisted. Give it time.
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        fsGroup: 1001      # make the PVC writable by the image's app user
+      containers:
+        - name: pipeline
+          image: ltapmongo:0.1.0   # push to your registry and update
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: PIPELINES_CONFIG
+              value: /app/config/pipelines.yaml
+            - name: MONGO_URI
+              valueFrom:
+                secretKeyRef:
+                  name: ltapmongo-secrets
+                  key: mongo-uri
+            # Exec-form ENTRYPOINT can't expand env vars; the java launcher picks
+            # this up by itself. Chronicle memory-maps outside the heap, so leave headroom.
+            - name: JDK_JAVA_OPTIONS
+              value: "-XX:MaxRAMPercentage=60"
+          volumeMounts:
+            - name: config
+              mountPath: /app/config
+              readOnly: true
+            - name: data
+              mountPath: /app/data
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "1"
+              memory: 2Gi
+          # No HTTP surface to probe; a crashed JVM exits and the pod restarts —
+          # resume is crash-safe by design (offset store + Delta txn idempotency).
+      volumes:
+        - name: config
+          configMap:
+            name: ltapmongo-config
+        - name: data
+          persistentVolumeClaim:
+            claimName: ltapmongo-data

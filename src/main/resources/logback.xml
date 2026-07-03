@@ -1,0 +1,15 @@
+<configuration>
+    <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <root level="INFO">
+        <appender-ref ref="STDOUT" />
+    </root>
+
+    <!-- Quiet down noisy Hadoop/Parquet internals -->
+    <logger name="org.apache.hadoop" level="WARN" />
+    <logger name="org.apache.parquet" level="WARN" />
+</configuration>

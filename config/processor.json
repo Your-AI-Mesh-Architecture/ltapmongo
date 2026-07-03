@@ -1,0 +1,4 @@
+{
+  "_comment": "Placeholder config for the JSON processor JAR. Replace with your real config schema once RealJsonProcessor is wired in.",
+  "rules": []
+}

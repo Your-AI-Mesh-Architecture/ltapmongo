@@ -1,0 +1,11 @@
+target/
+project/target/
+project/project/
+data/
+docs/
+k8s/
+.idea/
+.bsp/
+.DS_Store
+**/.DS_Store
+*.log

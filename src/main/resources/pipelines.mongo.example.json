@@ -1,0 +1,59 @@
+{
+  "checkpointStore": {
+    "type": "mongodb",
+    "uriEnv": "MONGO_URI",
+    "database": "test",
+    "collection": "pipeline_checkpoints"
+  },
+  "pipelines": [
+    {
+      "name": "orders",
+      "source": {
+        "type": "mongodb",
+        "uriEnv": "MONGO_URI",
+        "database": "test",
+        "collection": "orders"
+      },
+      "queuePath": "data/queues/orders",
+      "maxBatchSize": 10,
+      "maxBatchAgeMillis": 5000,
+      "sinks": [
+        {
+          "name": "typed",
+          "transform": {
+            "type": "map",
+            "fields": {
+              "customer": { "type": "j/fld", "field": "document.customer" },
+              "amount":   { "type": "j/fld", "field": "document.amount" },
+              "items":    { "type": "j/fld", "field": "document.items" }
+            }
+          },
+          "target": {
+            "type": "delta",
+            "path": "data/delta-orders-typed",
+            "schema": {
+              "customer": "string",
+              "amount":   "double",
+              "items":    "json"
+            },
+            "partitionBy": ["_operation"]
+          }
+        },
+        {
+          "name": "lines",
+          "transform": {
+            "type": "explode",
+            "path": "document.items",
+            "as": "item",
+            "fields": {
+              "order_id": { "type": "j/fld", "field": "document._id" },
+              "sku":      { "type": "j/fld", "field": "item.sku" },
+              "qty":      { "type": "j/fld", "field": "item.qty" }
+            }
+          },
+          "target": { "type": "delta", "path": "data/delta-orders-lines" }
+        }
+      ]
+    }
+  ]
+}

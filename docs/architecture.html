@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ltapmongo — Architecture &amp; Design</title>
+<style>
+  :root {
+    --bg: #0f1419;
+    --panel: #1a212b;
+    --panel-2: #222c39;
+    --ink: #e6edf3;
+    --muted: #9aa7b4;
+    --accent: #4fc3f7;
+    --accent-2: #81c784;
+    --warn: #ffb74d;
+    --danger: #ef5350;
+    --line: #30363d;
+    --code-bg: #11161c;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.6;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px 96px; }
+  header.hero {
+    padding: 56px 24px 40px;
+    background: linear-gradient(160deg, #182230 0%, #0f1419 100%);
+    border-bottom: 1px solid var(--line);
+  }
+  header.hero .inner { max-width: 1080px; margin: 0 auto; }
+  header.hero h1 { margin: 0 0 8px; font-size: 2.1rem; letter-spacing: -0.5px; }
+  header.hero p { margin: 4px 0; color: var(--muted); max-width: 760px; }
+  .tag-row { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .tag {
+    font-family: var(--mono); font-size: 0.78rem;
+    background: var(--panel-2); color: var(--accent);
+    border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px;
+  }
+  nav.toc {
+    position: sticky; top: 0; z-index: 10;
+    background: rgba(15,20,25,0.92); backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--line); padding: 12px 24px;
+  }
+  nav.toc .inner { max-width: 1080px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  nav.toc a { color: var(--muted); text-decoration: none; font-size: 0.88rem; }
+  nav.toc a:hover { color: var(--accent); }
+  h2 {
+    margin: 56px 0 18px; font-size: 1.5rem; padding-bottom: 8px;
+    border-bottom: 2px solid var(--line);
+  }
+  h2 .num { color: var(--accent); font-family: var(--mono); font-size: 1.1rem; margin-right: 10px; }
+  h3 { margin: 32px 0 12px; font-size: 1.15rem; color: var(--accent-2); }
+  p { margin: 12px 0; }
+  code {
+    font-family: var(--mono); font-size: 0.85em;
+    background: var(--code-bg); padding: 2px 6px; border-radius: 4px;
+    border: 1px solid var(--line); color: #cdd9e5;
+  }
+  pre {
+    background: var(--code-bg); border: 1px solid var(--line); border-radius: 10px;
+    padding: 16px 18px; overflow-x: auto; font-family: var(--mono);
+    font-size: 0.82rem; line-height: 1.55; color: #cdd9e5;
+  }
+  pre code { background: none; border: none; padding: 0; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; padding: 20px 24px; margin: 18px 0;
+  }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 760px) { .grid-2 { grid-template-columns: 1fr; } }
+  table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 0.9rem; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--accent); font-weight: 600; background: var(--panel-2); }
+  tr:hover td { background: rgba(255,255,255,0.02); }
+  .callout { border-left: 4px solid var(--accent); border-radius: 0 8px 8px 0; }
+  .callout.warn { border-left-color: var(--warn); }
+  .callout.danger { border-left-color: var(--danger); }
+  .callout .lbl { font-weight: 700; text-transform: uppercase; font-size: 0.72rem; letter-spacing: 1px; }
+  .callout.warn .lbl { color: var(--warn); }
+  .callout.danger .lbl { color: var(--danger); }
+  .callout .lbl.info { color: var(--accent); }
+  ul, ol { padding-left: 22px; }
+  li { margin: 6px 0; }
+  .muted { color: var(--muted); }
+
+  /* ---- Flow diagram ---- */
+  .flow { display: flex; flex-direction: column; gap: 0; align-items: stretch; margin: 24px 0; }
+  .stage {
+    background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px 18px; position: relative;
+  }
+  .stage .title { font-weight: 700; color: var(--accent); font-family: var(--mono); font-size: 0.95rem; }
+  .stage .sub { color: var(--muted); font-size: 0.84rem; margin-top: 4px; }
+  .stage .cls { font-family: var(--mono); font-size: 0.76rem; color: var(--accent-2); }
+  .arrow {
+    align-self: center; color: var(--muted); font-size: 0.78rem; font-family: var(--mono);
+    padding: 8px 0; text-align: center; white-space: pre-line;
+  }
+  .arrow .op { color: var(--accent); }
+
+  /* ---- Class cards ---- */
+  .class-card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    margin: 16px 0; overflow: hidden;
+  }
+  .class-card .head {
+    background: var(--panel-2); padding: 12px 18px; border-bottom: 1px solid var(--line);
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+  }
+  .class-card .head .name { font-family: var(--mono); font-weight: 700; color: var(--accent); }
+  .class-card .head .kind {
+    font-family: var(--mono); font-size: 0.72rem; padding: 2px 8px; border-radius: 4px;
+    background: var(--bg); border: 1px solid var(--line); color: var(--muted);
+  }
+  .class-card .body { padding: 14px 18px; }
+  .class-card .pkg { font-family: var(--mono); font-size: 0.76rem; color: var(--muted); }
+  .member { font-family: var(--mono); font-size: 0.8rem; color: #cdd9e5; }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 0.82rem; color: var(--muted); margin: 8px 0 0; }
+  .legend span::before { content: "■ "; }
+  .dot-ext::before { color: var(--warn); }
+  .dot-core::before { color: var(--accent); }
+  .dot-glue::before { color: var(--accent-2); }
+
+  footer { color: var(--muted); font-size: 0.82rem; text-align: center; padding: 32px 0 0; border-top: 1px solid var(--line); margin-top: 64px; }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="inner">
+    <h1>ltapmongo</h1>
+    <p>A single-node, single-process streaming pipeline that moves JSON messages from a durable
+       embedded queue, through an in-process processor, into a Delta Lake table — wired together
+       as one back-pressured Pekko Streams graph.</p>
+    <p class="muted">Architecture &amp; design reference — message flow, class design, and process design.</p>
+    <div class="tag-row">
+      <span class="tag">Scala 2.13.15</span>
+      <span class="tag">Apache Pekko Streams</span>
+      <span class="tag">Chronicle Queue</span>
+      <span class="tag">Delta Kernel (no Spark)</span>
+      <span class="tag">MongoDB Change Streams</span>
+      <span class="tag">MySQL binlog (CDC)</span>
+      <span class="tag">Jackson</span>
+      <span class="tag">sbt-assembly</span>
+    </div>
+  </div>
+</header>
+
+<nav class="toc">
+  <div class="inner">
+    <a href="#overview">Overview</a>
+    <a href="#flow">Message Flow Path</a>
+    <a href="#class">Class Design</a>
+    <a href="#process">Process Design</a>
+    <a href="#lifecycle">Lifecycle &amp; Shutdown</a>
+    <a href="#failure">Failure &amp; Recovery</a>
+    <a href="#config">Configuration</a>
+    <a href="#recovery">Crash Recovery</a>
+  </div>
+</nav>
+
+<div class="wrap">
+
+  <!-- ============================ OVERVIEW ============================ -->
+  <h2 id="overview"><span class="num">01</span>Overview</h2>
+  <p>
+    The application is a <strong>producer → durable queue → processor → batched sink</strong> pipeline
+    that runs in a <strong>single JVM process on a single node</strong>. There is no broker, no network
+    hop, and no Spark cluster. The three external systems it leans on are all <em>embedded libraries</em>:
+  </p>
+  <div class="grid-2">
+    <div class="panel">
+      <h3 style="margin-top:0">What it does</h3>
+      <ul>
+        <li>Captures changes from upstream systems via <strong>CDC producers</strong> (MongoDB Change Streams, MySQL binlog) that fan in to the queue through <code>JsonQueueStore.publish(json)</code>.</li>
+        <li>Durably persists each message to <strong>Chronicle Queue</strong> (memory-mapped append log on disk).</li>
+        <li>Tails the queue as a demand-driven Pekko <code>Source</code>.</li>
+        <li>Runs each message through a pluggable <code>JsonProcessor</code> (currently a stub).</li>
+        <li>Batches results by <em>count OR age</em>, then commits each batch as one <strong>Delta</strong> table version.</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <h3 style="margin-top:0">Design intent</h3>
+      <ul>
+        <li>Chronicle Queue is the <strong>crash-recoverable source of truth</strong>; named tailers resume after restart.</li>
+        <li>Pekko Streams replaces a hand-rolled poll/buffer/flush loop with <strong>natural back-pressure</strong>.</li>
+        <li><code>groupedWithin</code> subsumes the old batch buffer and flushes the final partial batch on clean stop.</li>
+        <li>Delta Kernel writes Parquet + commit log <strong>without Spark</strong>; one batch = one commit.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="panel callout" style="margin-top:18px">
+    <span class="lbl info">Core invariant</span>
+    <p style="margin:8px 0 0">
+      <strong>One processed batch becomes exactly one Delta commit (one table version).</strong>
+      A batch closes when it reaches <code>MAX_BATCH_SIZE</code> messages, or <code>MAX_BATCH_AGE_MILLIS</code>
+      elapses since the batch's first message — whichever trips first — or when the stream is asked to stop.
+    </p>
+  </div>
+
+  <!-- ============================ MESSAGE FLOW ============================ -->
+  <h2 id="flow"><span class="num">02</span>Message Flow Path</h2>
+  <p>
+    A single message travels through the stages below. Each box is a runtime stage; the connector
+    labels are the actual Pekko Streams operators (or method calls) that move data between stages.
+  </p>
+
+  <div class="flow">
+    <div class="grid-2" style="gap:14px">
+      <div class="stage">
+        <div class="title">①a MongoDB producer</div>
+        <div class="sub">Watches a Change Stream (oplog-backed CDC). Each insert/update/replace/delete becomes a JSON envelope. Opened with <code>UPDATE_LOOKUP</code> so updates carry the full post-image.</div>
+        <div class="cls">MongoChangeStreamProducer → JsonQueueStore.publish(json)</div>
+      </div>
+      <div class="stage">
+        <div class="title">①b MySQL producer</div>
+        <div class="sub">Reads the binlog (ROW format) as a fake replica. Each changed row becomes a JSON envelope; column names resolved over JDBC.</div>
+        <div class="cls">MySqlBinlogProducer → JsonQueueStore.publish(json)</div>
+      </div>
+    </div>
+    <div class="arrow">│  both producers <span class="op">fan in</span> to the same queue
+each builds <span class="op">QueueMessage(id = UUID, payload = json, timestamp = now)</span>
+serializes to JSON via Jackson, appends one excerpt
+▼</div>
+
+    <div class="stage">
+      <div class="title">② Durable Queue</div>
+      <div class="sub">Chronicle Queue — embedded, persistent, memory-mapped append log under <code>data/queue/</code>. Single writer (appender), one named tailer (reader).</div>
+      <div class="cls">JsonQueueStore (ChronicleQueue / ExcerptAppender / ExcerptTailer)</div>
+    </div>
+    <div class="arrow">│  <span class="op">ChronicleQueueSource</span> — a custom GraphStage that turns the
+pull-based tailer into a demand-driven Pekko Source.
+One message emitted per <span class="op">onPull</span>; empty queue ⇒ re-poll after pollInterval.
+▼</div>
+
+    <div class="stage">
+      <div class="title">③ Source (read)</div>
+      <div class="sub">Reads next text excerpt, deserializes back into a <code>QueueMessage</code>. Confined to a single pinned thread (Chronicle tailers are not thread-safe).</div>
+      <div class="cls">ChronicleQueueSource.tryEmit → JsonQueueStore.readMessage</div>
+    </div>
+    <div class="arrow"><span class="op">.map(processOne)</span>
+run the payload through the JSON processor (your JAR)
+▼</div>
+
+    <div class="stage">
+      <div class="title">④ Process</div>
+      <div class="sub">Transforms the JSON. Success ⇒ <code>Some(ProcessedMessage)</code>; exception ⇒ logged and turned into <code>None</code>.</div>
+      <div class="cls">ProcessingPipeline.processOne → JsonProcessor.process (StubJsonProcessor)</div>
+    </div>
+    <div class="arrow"><span class="op">.collect { case Some(p) =&gt; p }</span>
+drop the failures (the <code>None</code>s)
+▼</div>
+
+    <div class="stage">
+      <div class="title">⑤ Batch</div>
+      <div class="sub">Buffers processed messages and emits a <code>Seq[ProcessedMessage]</code> when the batch is full OR aged out, and the final partial batch on completion.</div>
+      <div class="cls">.groupedWithin(maxBatchSize, maxBatchAgeMillis)</div>
+    </div>
+    <div class="arrow"><span class="op">Sink.foreach(writeBatch)</span>
+one batch → one transaction
+▼</div>
+
+    <div class="stage">
+      <div class="title">⑥ Delta Sink (commit)</div>
+      <div class="sub">Builds an in-memory columnar batch, writes Parquet file(s), generates append actions, and commits one new Delta version under <code>data/delta-table/</code>.</div>
+      <div class="cls">ProcessingPipeline.writeBatch → DeltaBatchWriter.appendBatch</div>
+    </div>
+  </div>
+
+  <h3>The graph, as written</h3>
+  <p>The entire flow above is materialized by one expression in <code>ProcessingPipeline.run()</code>:</p>
+  <pre><code>ChronicleQueueSource(queueStore, tailerName, pollInterval)   // ② + ③  durable source
+  .viaMat(KillSwitches.single)(Keep.right)                   //         graceful stop handle
+  .map(processOne)                                           // ④      run the processor JAR
+  .collect { case Some(processed) =&gt; processed }             //         log-and-drop failures
+  .groupedWithin(maxBatchSize, maxBatchAgeMillis.millis)     // ⑤      batch on count OR age
+  .toMat(Sink.foreach(writeBatch))(Keep.both)                // ⑥      one batch = one Delta commit
+  .withAttributes(ActorAttributes.dispatcher("blocking-io")) //         run on the pinned thread
+  .run()</code></pre>
+
+  <div class="panel callout"><span class="lbl info">Back-pressure</span>
+    <p style="margin:8px 0 0">Because <code>ChronicleQueueSource</code> only emits in response to downstream
+    demand (<code>onPull</code>), the slow stage — the synchronous Delta commit — naturally throttles the
+    reader. There is no busy-spin: an empty queue schedules a one-shot timer <code>pollInterval</code> later
+    rather than looping.</p>
+  </div>
+
+  <h3>The producers (stage ①) — CDC fan-in</h3>
+  <p>
+    Producers are the <strong>write side</strong> of the pipeline. They are fully decoupled from the consumer
+    graph: each runs its own background watcher thread and the only contract between them and the rest of the
+    system is <code>JsonQueueStore.publish(json)</code>. Any number can fan in to the one queue, which then
+    fans back out to the single consumer. This is exactly the seam the original README anticipated
+    ("the queue's <code>publish()</code> API is what a future CDC reader would call").
+  </p>
+  <div class="grid-2">
+    <div class="panel">
+      <h3 style="margin-top:0">MongoDB → JSON envelope</h3>
+      <pre><code>{ "source": "mongodb",
+  "operation": "insert|update|replace|delete",
+  "db": "...", "collection": "...",
+  "documentKey": { "_id": ... },
+  "document": { ...full doc... } }</code></pre>
+      <p class="muted">Built from a <code>ChangeStreamDocument</code>; <code>document</code> is absent for deletes.</p>
+    </div>
+    <div class="panel">
+      <h3 style="margin-top:0">MySQL → JSON envelope</h3>
+      <pre><code>{ "source": "mysql",
+  "operation": "insert|update|delete",
+  "db": "...", "table": "...",
+  "row": { "col1": ..., "col2": ... } }</code></pre>
+      <p class="muted">Post-image for insert/update, pre-image for delete. Column names come from a cached JDBC lookup.</p>
+    </div>
+  </div>
+  <div class="panel callout"><span class="lbl info">Producers resume from a checkpoint</span>
+    <p style="margin:8px 0 0">After each successful publish, each producer fsyncs its source position to
+    the <code>CheckpointStore</code>: the Mongo <em>resume token</em> and the MySQL
+    <em>binlog file+position</em>. On restart it resumes from there (<code>startAfter(token)</code> /
+    <code>setBinlogFilename/Position</code>), so changes that happened during downtime are not missed.
+    Each message also carries a stable <code>sourceEventId</code> (the resume token / <code>file:pos:row</code>)
+    so producer-level replays remain de-dupable — see §08.</p>
+  </div>
+
+  <h3>Worked example — the Delta commit (stage ⑥)</h3>
+  <p><code>DeltaBatchWriter.appendBatch</code> executes the canonical Delta Kernel write sequence:</p>
+  <ol>
+    <li>Check <code>tableExists()</code> (catches <code>TableNotFoundException</code>) — first write attaches the schema.</li>
+    <li>Build a <code>Transaction</code> via <code>createTransactionBuilder(..., Operation.WRITE)</code>.</li>
+    <li>Pack the <code>Seq[ProcessedMessage]</code> into an <code>InMemoryColumnarBatch</code> (4 columns).</li>
+    <li><code>transformLogicalData</code> → <code>getWriteContext</code> → <code>writeParquetFiles</code> → <code>generateAppendActions</code>.</li>
+    <li><code>txn.commit(engine, actions)</code> → returns a <code>TransactionCommitResult</code> with the new version.</li>
+    <li>If <code>isReadyForCheckpoint</code>, write a checkpoint at that version.</li>
+  </ol>
+
+  <!-- ============================ CLASS DESIGN ============================ -->
+  <h2 id="class"><span class="num">03</span>Class Design</h2>
+  <p>
+    All production code lives under <code>com.peerislands.pipeline</code>, split into five sub-packages by
+    responsibility: <code>producer</code> (CDC sources), <code>model</code> (data), <code>queue</code> (durable
+    source), <code>processor</code> (transform), and <code>delta</code> (sink + Kernel glue). <code>Main</code>
+    and <code>ProcessingPipeline</code> sit at the root as the composition root and orchestrator.
+  </p>
+
+  <div class="legend">
+    <span class="dot-core">Core pipeline classes</span>
+    <span class="dot-ext">Embedded-library adapters</span>
+    <span class="dot-glue">Delta Kernel glue (write-API plumbing)</span>
+  </div>
+
+  <h3>Package map</h3>
+  <pre><code>com.peerislands.pipeline
+├── Main                       (object)        composition root + producer wiring + shutdown hook
+├── ProcessingPipeline         (class)         builds & runs the Pekko graph; run() / stop()
+├── producer
+│   ├── Producer               (trait)         lifecycle contract: name / start() / close()
+│   ├── MongoChangeStreamProducer (class)      MongoDB Change Stream  → publish(json)
+│   └── MySqlBinlogProducer    (class)         MySQL binlog (ROW)     → publish(json)
+├── model
+│   ├── QueueMessage           (case class)    id, payload, timestamp        — pre-processing
+│   └── ProcessedMessage       (case class)    id, originalTimestamp, processedAt, payload
+├── queue
+│   ├── JsonQueueStore         (class)         wrapper over Chronicle Queue (publish / tail / read)
+│   └── ChronicleQueueSource   (GraphStage)    tailer → demand-driven Pekko Source
+├── processor
+│   ├── JsonProcessor          (trait)         the pluggable contract: process(json): String
+│   └── StubJsonProcessor      (class)         placeholder transform (adds _processed markers)
+└── delta
+    ├── DeltaBatchWriter       (class)         batch → Parquet + Delta commit (Kernel, no Spark)
+    ├── InMemoryColumnarBatch  (class)         ColumnarBatch over an array of ColumnVectors
+    ├── InMemoryColumnVector   (class)         ColumnVector backed by a plain array
+    └── InMemoryRow            (class)         single-row view (only needed to satisfy the API)</code></pre>
+
+  <h3>Class responsibilities</h3>
+
+  <div class="class-card">
+    <div class="head"><span class="name dot-core">Main</span><span class="kind">object · entry point</span></div>
+    <div class="body">
+      <p class="pkg">com.peerislands.pipeline</p>
+      <p>The <strong>composition root</strong>. Reads config from env vars, constructs the three collaborators
+      (<code>JsonQueueStore</code>, <code>StubJsonProcessor</code>, <code>DeltaBatchWriter</code>), wires them
+      into a <code>ProcessingPipeline</code>, and starts the consumer on a dedicated non-daemon thread.
+      Registers a JVM shutdown hook for graceful drain, and optionally runs the demo producer.</p>
+      <p class="member">main(args) · runDemoPublisher(queueStore) · implicit ActorSystem</p>
+    </div>
+  </div>
+
+  <div class="class-card">
+    <div class="head"><span class="name dot-core">ProcessingPipeline</span><span class="kind">class · orchestrator</span></div>
+    <div class="body">
+      <p class="pkg">com.peerislands.pipeline</p>
+      <p>The heart of the app. Assembles and materializes the Pekko Streams graph, owns the
+      <code>UniqueKillSwitch</code>, and exposes a blocking <code>run()</code> plus a graceful
+      <code>stop()</code>. Holds the per-message <code>processOne</code> (try/recover → <code>Option</code>)
+      and per-batch <code>writeBatch</code> logic.</p>
+      <p class="member">run(): Unit · stop(): Unit · processOne(QueueMessage): Option[ProcessedMessage] · writeBatch(Seq): Unit</p>
+      <p class="muted">Collaborators (constructor-injected): JsonQueueStore, JsonProcessor, DeltaBatchWriter.
+      Tunables: maxBatchSize, maxBatchAgeMillis, pollIntervalMillis, tailerName.</p>
+    </div>
+  </div>
+
+  <div class="class-card">
+    <div class="head"><span class="name dot-core">Producer</span><span class="kind">trait · AutoCloseable</span></div>
+    <div class="body">
+      <p class="pkg">…pipeline.producer</p>
+      <p>The <strong>write-side contract</strong>. A producer watches some upstream system and calls
+      <code>publish</code> on each change. <code>start()</code> is non-blocking (spins up a background watcher);
+      <code>close()</code> is idempotent and safe to call from the shutdown hook. Many producers can run at once,
+      all feeding the one queue.</p>
+      <p class="member">name: String · start(): Unit · close(): Unit</p>
+    </div>
+  </div>
+
+  <div class="class-card">
+    <div class="head"><span class="name dot-ext">MongoChangeStreamProducer</span><span class="kind">class · Producer</span></div>
+    <div class="body">
+      <p class="pkg">…pipeline.producer</p>
+      <p>Tails a MongoDB <strong>Change Stream</strong> (<code>collection.watch()</code> or <code>db.watch()</code>),
+      opened with <code>FullDocument.UPDATE_LOOKUP</code> so update events carry the full post-image. Runs a
+      watcher thread that calls <code>cursor.tryNext()</code> (demand-paced, blocks up to the server's
+      max-await time, no busy-spin), builds a JSON envelope, and publishes. On <code>close()</code> it closes the
+      cursor to unblock the loop and shuts the <code>MongoClient</code>.</p>
+      <p class="member">start() · run() (watcher loop) · toJson(ChangeStreamDocument) · close()</p>
+    </div>
+  </div>
+
+  <div class="class-card">
+    <div class="head"><span class="name dot-ext">MySqlBinlogProducer</span><span class="kind">class · Producer</span></div>
+    <div class="body">
+      <p class="pkg">…pipeline.producer</p>
+      <p>Connects a <code>BinaryLogClient</code> (mysql-binlog-connector-java) as a fake replica and listens for
+      <code>TABLE_MAP</code> + <code>WRITE/UPDATE/DELETE_ROWS</code> events. Since the binlog carries values but
+      not column names, it resolves names once per table over a JDBC connection (cached in a
+      <code>ConcurrentHashMap</code>). Each row becomes a JSON envelope. A reconnect loop retries dropped
+      connections while running; <code>close()</code> calls <code>client.disconnect()</code>.</p>
+      <p class="member">start() · connectLoop() · handle(Event) · emit(tableId, op, rows) · columnsFor(db, table) · close()</p>
+      <p class="muted">Requires <code>binlog_format = ROW</code> and a user with <code>REPLICATION SLAVE</code> +
+      <code>REPLICATION CLIENT</code>; <code>serverId</code> must be unique.</p>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="class-card">
+      <div class="head"><span class="name dot-core">QueueMessage</span><span class="kind">case class</span></div>
+      <div class="body">
+        <p class="pkg">…pipeline.model</p>
+        <p>Immutable record of a message <em>before</em> processing.</p>
+        <p class="member">id: String · payload: String · timestamp: Long</p>
+      </div>
+    </div>
+    <div class="class-card">
+      <div class="head"><span class="name dot-core">ProcessedMessage</span><span class="kind">case class</span></div>
+      <div class="body">
+        <p class="pkg">…pipeline.model</p>
+        <p>Immutable record <em>after</em> processing — what lands in Delta.</p>
+        <p class="member">id · originalTimestamp · processedAt · payload</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="class-card">
+    <div class="head"><span class="name dot-ext">JsonQueueStore</span><span class="kind">class · AutoCloseable</span></div>
+    <div class="body">
+      <p class="pkg">…pipeline.queue</p>
+      <p>Thin wrapper over a single Chronicle Queue. Owns the Jackson <code>ObjectMapper</code> and creates the
+      queue directory if missing. <code>publish</code> generates a UUID, wraps the payload in a
+      <code>QueueMessage</code>, serializes it, and appends. <code>createTailer(name)</code> returns a
+      <strong>named, durable</strong> tailer whose read position survives restarts; <code>readMessage</code>
+      deserializes the next excerpt (or <code>None</code> when empty).</p>
+      <p class="member">publish(json): String · createTailer() / createTailer(name): ExcerptTailer · readMessage(tailer): Option[QueueMessage] · close()</p>
+    </div>
+  </div>
+
+  <div class="class-card">
+    <div class="head"><span class="name dot-ext">ChronicleQueueSource</span><span class="kind">GraphStage[SourceShape]</span></div>
+    <div class="body">
+      <p class="pkg">…pipeline.queue</p>
+      <p>A custom Pekko <code>GraphStage</code> that adapts the pull-based Chronicle tailer into a back-pressured
+      <code>Source[QueueMessage]</code>. Creates the named tailer in <code>preStart</code>; on each
+      <code>onPull</code> it emits the next message or schedules a one-shot <code>Poll</code> timer
+      <code>pollInterval</code> later. The companion <code>object</code> exposes an <code>apply</code> factory
+      returning a <code>Source</code>. Tailer state is safely confined — Pekko never invokes stage callbacks
+      concurrently.</p>
+      <p class="member">createLogic(attrs) → TimerGraphStageLogic with OutHandler · preStart · onPull · onTimer · tryEmit</p>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="class-card">
+      <div class="head"><span class="name dot-core">JsonProcessor</span><span class="kind">trait · contract</span></div>
+      <div class="body">
+        <p class="pkg">…pipeline.processor</p>
+        <p>The <strong>seam for your real JAR</strong>. A config-driven processor: construct once, call
+        <code>process</code> per message. Extends <code>AutoCloseable</code> for cleanup.</p>
+        <p class="member">process(json: String): String · close(): Unit</p>
+      </div>
+    </div>
+    <div class="class-card">
+      <div class="head"><span class="name dot-ext">StubJsonProcessor</span><span class="kind">class · placeholder</span></div>
+      <div class="body">
+        <p class="pkg">…pipeline.processor</p>
+        <p>Default implementation so the pipeline runs end-to-end. Parses the JSON and adds
+        <code>_processed</code> / <code>_processedBy</code> markers. Swap for a real adapter in <code>Main</code>.</p>
+        <p class="member">process(json): String</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="class-card">
+    <div class="head"><span class="name dot-glue">DeltaBatchWriter</span><span class="kind">class · sink</span></div>
+    <div class="body">
+      <p class="pkg">…pipeline.delta</p>
+      <p>Owns the flat 4-column schema, the Delta Kernel <code>Engine</code> (Hadoop-backed), and the
+      <code>Table</code> handle. <code>appendBatch</code> runs the full Kernel write sequence and commits one
+      version per batch, creating the table on first write and checkpointing when Kernel says it's ready.</p>
+      <p class="member">appendBatch(Seq[ProcessedMessage]): Unit · tableExists(): Boolean · buildColumnarBatch(...) · toCloseableIterator(...)</p>
+    </div>
+  </div>
+
+  <div class="class-card">
+    <div class="head"><span class="name dot-glue">InMemoryColumnarBatch · InMemoryColumnVector · InMemoryRow</span><span class="kind">Delta Kernel glue</span></div>
+    <div class="body">
+      <p class="pkg">…pipeline.delta</p>
+      <p>The small amount of plumbing every <strong>non-Spark Kernel connector</strong> must write once. Kernel's
+      write path consumes <code>ColumnarBatch</code> / <code>ColumnVector</code>; these implement those
+      interfaces over plain arrays. Only the value accessors actually used (String + Long) work — everything
+      nested (struct/array/map) <strong>throws by design</strong> so a schema change fails loudly.
+      <code>InMemoryRow</code> exists only to satisfy <code>getRows()</code> (used on read paths, not here).</p>
+    </div>
+  </div>
+
+  <h3>Dependency wiring (who constructs whom)</h3>
+  <pre><code>Main (composition root)
+ ├─ new JsonQueueStore(queuePath) ───────────────┐
+ ├─ new StubJsonProcessor(configPath) ───────────┤   constructor-injected into
+ ├─ new DeltaBatchWriter(tablePath) ─────────────┤
+ ├─ new ProcessingPipeline(queueStore, processor, deltaWriter, …)(implicit ActorSystem)
+ │       │
+ │       └─ run() builds:  ChronicleQueueSource(queueStore, …)
+ │                              .map(_ => processor.process(…))
+ │                              .groupedWithin(…)
+ │                              .to(Sink.foreach(_ => deltaWriter.appendBatch(…)))
+ │
+ └─ producers (selected by PRODUCERS env / --mongo / --mysql), each .start()
+        ├─ new MongoChangeStreamProducer(uri, db, coll, queueStore) ─┐
+        └─ new MySqlBinlogProducer(host, port, user, …, queueStore) ─┴─ call queueStore.publish(json)</code></pre>
+  <p class="muted">Producers and the consumer share only <code>JsonQueueStore</code> — there is no direct call
+  between them. The queue is the decoupling boundary, so producers can be added, removed, or restarted without
+  touching the consumer graph.</p>
+  <p class="muted">Dependencies point inward toward small interfaces. The only abstraction is
+  <code>JsonProcessor</code> (the intended extension point); the queue and sink are concrete by design for a
+  single-node app, but are still injected so tests can supply temp-directory instances.</p>
+
+  <!-- ============================ PROCESS DESIGN ============================ -->
+  <h2 id="process"><span class="num">04</span>Process Design</h2>
+  <p>
+    "Process" here means the runtime / threading / concurrency model — how the single JVM process schedules
+    work and keeps the non-thread-safe pieces safe.
+  </p>
+
+  <h3>Threads in the running process</h3>
+  <table>
+    <thead><tr><th>Thread</th><th>Created by</th><th>Runs</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr>
+        <td class="member">main</td>
+        <td>JVM</td>
+        <td>Builds everything, starts producers, optionally the demo producer, then <code>consumerThread.join()</code>.</td>
+        <td>Also the <em>writer</em> side of Chronicle in demo mode.</td>
+      </tr>
+      <tr>
+        <td class="member">mongo-changestream-producer<br>mysql-binlog-producer</td>
+        <td>each <code>Producer.start()</code> (non-daemon)</td>
+        <td>Watcher loops: Mongo <code>cursor.tryNext()</code> / MySQL <code>BinaryLogClient.connect()</code>. Each calls <code>queueStore.publish()</code> on a change.</td>
+        <td>One thread per enabled producer; independent of the consumer.</td>
+      </tr>
+      <tr>
+        <td class="member">pipeline-consumer</td>
+        <td><code>Main</code> (non-daemon Thread)</td>
+        <td><code>pipeline.run()</code> → materializes the graph and blocks on <code>Await.result(done, Inf)</code>.</td>
+        <td>Keeps the JVM alive; returns only on stop or terminal failure.</td>
+      </tr>
+      <tr>
+        <td class="member">blocking-io (PinnedDispatcher)</td>
+        <td>Pekko (via <code>application.conf</code>)</td>
+        <td>The fused stream actor: Chronicle reads <em>and</em> the synchronous Delta commit.</td>
+        <td><strong>One dedicated thread for the stream's whole lifetime.</strong></td>
+      </tr>
+      <tr>
+        <td class="member">shutdown hook</td>
+        <td>JVM (on SIGTERM / normal exit)</td>
+        <td><code>stop()</code> → join → close processor → close queue → terminate ActorSystem.</td>
+        <td>Owns graceful drain (see §05).</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="panel callout warn"><span class="lbl">Why a PinnedDispatcher</span>
+    <p style="margin:8px 0 0">Chronicle's <code>ExcerptTailer</code> isn't just non-concurrent — it
+    <strong>asserts single-thread affinity</strong> and throws if a <em>different</em> thread touches it, even
+    serially. A normal thread pool would hand stream callbacks to different threads over time and trip that
+    check. The <code>blocking-io</code> dispatcher is a <code>PinnedDispatcher</code> with
+    <code>allow-core-timeout = off</code>, so the stream gets one thread that is never reaped — satisfying the
+    affinity requirement and keeping blocking work off the default dispatcher.</p>
+  </div>
+
+  <h3>Concurrency model</h3>
+  <ul>
+    <li><strong>One consumer, no parallelism.</strong> A single named tailer feeds a single linear graph. This is
+        deliberate — it keeps ordering simple and the tailer confined.</li>
+    <li><strong>Stage callbacks are never concurrent.</strong> Pekko guarantees a <code>GraphStageLogic</code>'s
+        callbacks run one at a time, so the tailer needs no locking.</li>
+    <li><strong>Back-pressure, not polling-storm.</strong> The slow Delta commit gates the read rate; an empty
+        queue waits <code>pollIntervalMillis</code> (default 200 ms) between checks via a one-shot timer.</li>
+    <li><strong>Shared mutable state is minimal &amp; guarded.</strong> <code>ProcessingPipeline</code> holds two
+        <code>@volatile</code> fields — <code>killSwitch</code> and <code>stopped</code> — to bridge the
+        consumer thread and the shutdown-hook thread (the "stop before fully materialized" race is handled
+        explicitly in <code>run()</code>).</li>
+    <li><strong>Producer fan-in is safe.</strong> Each producer thread calls <code>publish()</code>, which opens
+        and closes its own Chronicle <code>ExcerptAppender</code> per write. Chronicle Queue serializes
+        concurrent appends internally, so multiple producers can write at once without coordination. (This is the
+        opposite of the read side: the single tailer must stay pinned to one thread.)</li>
+    <li><strong>Producers stop before the consumer drains.</strong> The shutdown hook closes producers first so
+        no new data arrives, then triggers the consumer's graceful drain.</li>
+  </ul>
+
+  <h3>Batching semantics (<code>groupedWithin</code>)</h3>
+  <table>
+    <thead><tr><th>Trigger</th><th>Condition</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Size</td><td>Buffer reaches <code>maxBatchSize</code> messages</td><td>Emit full batch → one commit</td></tr>
+      <tr><td>Age</td><td><code>maxBatchAgeMillis</code> elapsed since the batch's first message</td><td>Emit partial batch → one commit</td></tr>
+      <tr><td>Completion</td><td>Upstream completes (clean <code>stop()</code>)</td><td>Emit final partial batch → one last commit</td></tr>
+    </tbody>
+  </table>
+
+  <!-- ============================ LIFECYCLE ============================ -->
+  <h2 id="lifecycle"><span class="num">05</span>Lifecycle &amp; Graceful Shutdown</h2>
+
+  <h3>Startup</h3>
+  <ol>
+    <li><code>Main</code> reads env config and creates the <code>ActorSystem("ltapmongo")</code>.</li>
+    <li>Constructs queue store, processor, delta writer; injects them into <code>ProcessingPipeline</code>.</li>
+    <li>Starts the non-daemon <code>pipeline-consumer</code> thread → <code>run()</code> materializes the graph.</li>
+    <li>Selects producers from <code>PRODUCERS</code> / <code>--mongo</code> / <code>--mysql</code> and calls
+        <code>start()</code> on each (each spins up its own watcher thread).</li>
+    <li>Registers the shutdown hook; optionally runs the demo publisher; the main thread joins the consumer.</li>
+  </ol>
+
+  <h3>Graceful drain on stop</h3>
+  <p>The shutdown sequence exists to guarantee <strong>no buffered rows are lost</strong>:</p>
+  <pre><code>SIGTERM / JVM exit
+   → shutdown hook fires
+   → producers.foreach(_.close())       stop CDC watchers first — no new messages arrive
+   → pipeline.stop()                    sets stopped=true, killSwitch.shutdown()
+   → upstream completes
+   → groupedWithin emits its final partial batch   (the key step — flush, don't drop)
+   → Sink.foreach(writeBatch) → one last Delta commit
+   → Await.result(done) returns, run() exits, consumer thread ends
+   → processor.close(), queueStore.close(), system.terminate()</code></pre>
+
+  <div class="panel callout danger"><span class="lbl">Ctrl-C does NOT drain</span>
+    <p style="margin:8px 0 0">Chronicle Queue installs its own <strong>SIGINT (Ctrl-C)</strong> handler that
+    <em>bypasses JVM shutdown hooks</em>. An interactive Ctrl-C therefore will <strong>not</strong> trigger the
+    graceful drain and can drop the final buffered batch. Stop with <strong>SIGTERM</strong>
+    (<code>kill &lt;pid&gt;</code>) — the signal Docker/Kubernetes/systemd already send. Relatedly,
+    <code>application.conf</code> disables Pekko's <code>coordinated-shutdown.run-by-jvm-shutdown-hook</code> so
+    Pekko's own hook doesn't race this one and tear the ActorSystem down before the flush completes.</p>
+  </div>
+
+  <!-- ============================ FAILURE ============================ -->
+  <h2 id="failure"><span class="num">06</span>Failure &amp; Recovery</h2>
+  <table>
+    <thead><tr><th>Failure</th><th>Current behavior</th><th>Hardening path (noted in code)</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>One message fails to process</td>
+        <td><code>processOne</code> catches, logs, returns <code>None</code>; <code>collect</code> drops it. The pipeline keeps running.</td>
+        <td>Dead-letter it (e.g. append to a separate "failed" Chronicle queue) instead of silently discarding.</td>
+      </tr>
+      <tr>
+        <td>Consumer crashes mid-batch (the original data-loss bug)</td>
+        <td>Resolved (§08): the committed-offset file is fsynced only <em>after</em> a successful Delta commit; on restart the source does <code>moveToIndex(committed+1)</code>. Buffered-but-uncommitted messages are re-read and committed — <strong>no loss</strong>.</td>
+        <td>—</td>
+      </tr>
+      <tr>
+        <td>Crash between Delta commit and offset fsync</td>
+        <td>Offset lags; a few already-committed messages are re-emitted. The replayed commit hits <code>ConcurrentTransactionException</code> (version ≤ last committed) and is caught as a no-op — <strong>no duplicate rows</strong>.</td>
+        <td>—</td>
+      </tr>
+      <tr>
+        <td>Stream itself fails terminally</td>
+        <td><code>Await.result</code> yields a <code>Failure</code>; <code>run()</code> logs the error and returns.</td>
+        <td>Add a Pekko supervision/restart strategy if auto-recovery is wanted.</td>
+      </tr>
+      <tr>
+        <td>Delta commit fails (non-idempotency error)</td>
+        <td>Exception propagates out of the sink and fails the stream (whole batch not committed). The offset is unchanged, so a restart re-processes the batch.</td>
+        <td>Retry/backoff around <code>appendBatch</code>.</td>
+      </tr>
+      <tr>
+        <td>MySQL binlog connection drops</td>
+        <td><code>connectLoop()</code> logs and retries every 2s; the client resumes from its last position.</td>
+        <td>—</td>
+      </tr>
+      <tr>
+        <td>Producer process restarts</td>
+        <td>Resumes from the last checkpointed resume token / binlog position; downtime changes are captured. (Mongo watcher loop still exits on a stream error — auto-restart is a follow-up.)</td>
+        <td>Auto-restart the Mongo watcher loop on transient stream errors.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>Known simplifications (by design)</h3>
+  <ul>
+    <li><strong>Single consumer, no concurrency</strong> — matches the single-node requirement.</li>
+    <li><strong>Failed messages logged &amp; dropped</strong>, not dead-lettered.</li>
+    <li><strong>End-to-end is exactly-once on queue→Delta, at-least-once source→queue.</strong> Producer
+      replays (events published but not yet checkpointed at crash time) can land twice; they are
+      de-dupable by <code>source_event_id</code> downstream. True write-time end-to-end dedup needs
+      Kernel MERGE (not in 3.2.1) — a possible upgrade path. See §08.</li>
+    <li><strong>Un-partitioned table</strong>; Kernel supports partitioning when needed.</li>
+    <li><strong>Payload stored as a single string column</strong>, not exploded into typed columns.</li>
+  </ul>
+
+  <!-- ============================ CONFIG ============================ -->
+  <h2 id="config"><span class="num">07</span>Configuration</h2>
+  <h3>Runtime knobs (environment variables)</h3>
+  <table>
+    <thead><tr><th>Variable</th><th>Default</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td class="member">QUEUE_PATH</td><td><code>data/queue</code></td><td>Chronicle Queue directory.</td></tr>
+      <tr><td class="member">DELTA_TABLE_PATH</td><td><code>data/delta-table</code></td><td>Delta table directory.</td></tr>
+      <tr><td class="member">PROCESSOR_CONFIG_PATH</td><td><code>config/processor.json</code></td><td>Config path handed to the processor.</td></tr>
+      <tr><td class="member">MAX_BATCH_SIZE</td><td><code>10</code></td><td>Flush after this many processed messages.</td></tr>
+      <tr><td class="member">MAX_BATCH_AGE_MILLIS</td><td><code>5000</code></td><td>Flush after this long since the batch's first message.</td></tr>
+      <tr><td class="member">PRODUCERS</td><td><code>(none)</code></td><td>Comma-separated producers to start: <code>mongo</code>, <code>mysql</code>. Equivalent to the <code>--mongo</code> / <code>--mysql</code> CLI flags.</td></tr>
+      <tr><td class="member">CHECKPOINT_PATH</td><td><code>data/checkpoints</code></td><td>Directory for durable checkpoints: the consumer's committed-offset and each producer's resume position.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>MongoDB producer (when <code>mongo</code> enabled)</h3>
+  <table>
+    <thead><tr><th>Variable</th><th>Default</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td class="member">MONGO_URI</td><td><code>mongodb://localhost:27017</code></td><td>Connection string.</td></tr>
+      <tr><td class="member">MONGO_DATABASE</td><td><code>test</code></td><td>Database to watch.</td></tr>
+      <tr><td class="member">MONGO_COLLECTION</td><td><code>(none)</code></td><td>Collection to watch; if unset, the whole database is watched.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>MySQL producer (when <code>mysql</code> enabled)</h3>
+  <table>
+    <thead><tr><th>Variable</th><th>Default</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td class="member">MYSQL_HOST</td><td><code>localhost</code></td><td>MySQL host.</td></tr>
+      <tr><td class="member">MYSQL_PORT</td><td><code>3306</code></td><td>MySQL port.</td></tr>
+      <tr><td class="member">MYSQL_USER</td><td><code>root</code></td><td>User with <code>REPLICATION SLAVE</code> + <code>REPLICATION CLIENT</code>.</td></tr>
+      <tr><td class="member">MYSQL_PASSWORD</td><td><code>(empty)</code></td><td>Password.</td></tr>
+      <tr><td class="member">MYSQL_SERVER_ID</td><td><code>85744</code></td><td>Unique binlog client id (must not collide with real replicas).</td></tr>
+      <tr><td class="member">MYSQL_DATABASE</td><td><code>(none)</code></td><td>Optional database filter; rows from other databases are skipped.</td></tr>
+    </tbody>
+  </table>
+  <div class="panel callout"><span class="lbl info">MySQL prerequisite</span>
+    <p style="margin:8px 0 0">The server must run with <code>binlog_format = ROW</code>. The producer attaches
+    from the current binlog position and captures changes going forward.</p>
+  </div>
+
+  <h3>Delta table schema (flat, un-partitioned)</h3>
+  <table>
+    <thead><tr><th>Column</th><th>Type</th><th>Source field</th></tr></thead>
+    <tbody>
+      <tr><td class="member">id</td><td>STRING</td><td><code>ProcessedMessage.id</code></td></tr>
+      <tr><td class="member">original_timestamp</td><td>LONG</td><td><code>originalTimestamp</code> (produce time)</td></tr>
+      <tr><td class="member">processed_at</td><td>LONG</td><td><code>processedAt</code> (process time)</td></tr>
+      <tr><td class="member">payload</td><td>STRING</td><td>processed JSON</td></tr>
+      <tr><td class="member">source_event_id</td><td>STRING</td><td>stable source event id (resume token / <code>file:pos:row</code>) — dedup key</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Pekko / JVM</h3>
+  <ul>
+    <li><code>application.conf</code>: routes Pekko logging through SLF4J, disables Pekko's competing JVM
+        shutdown hook, and defines the <code>blocking-io</code> PinnedDispatcher.</li>
+    <li><code>build.sbt</code>: Chronicle Queue needs JPMS <code>--add-exports</code>/<code>--add-opens</code>
+        flags on Java 17+ — applied to <code>run</code>/<code>test</code> and baked into the assembly manifest.
+        The assembly merge strategy concatenates <code>META-INF/services</code> and <code>reference.conf</code>
+        so ServiceLoader (Hadoop <code>file://</code>, SLF4J) and Pekko config survive the fat-jar build.</li>
+  </ul>
+
+  <!-- ============================ CRASH RECOVERY ============================ -->
+  <h2 id="recovery"><span class="num">08</span>Crash Recovery &amp; Exactly-Once</h2>
+  <p>
+    The pipeline is crash-safe end-to-end: a hard kill at any point loses no committed data and
+    produces no duplicate rows on the queue→Delta leg. There are two independent legs.
+  </p>
+
+  <h3>Queue → Delta: exactly-once</h3>
+  <ol>
+    <li><strong>Carry the source index.</strong> <code>JsonQueueStore.readMessageWithIndex</code> reads
+        inside an explicit <code>readingDocument()</code> block and captures the Chronicle index of each
+        excerpt. It rides through the stream as <code>Indexed[_]</code>.</li>
+    <li><strong>Idempotent commit.</strong> Each batch commits with
+        <code>withTransactionId("ltapmongo", maxIndexInBatch)</code>. Delta rejects any commit
+        whose version is ≤ the last committed (throwing <code>ConcurrentTransactionException</code>), which
+        <code>DeltaBatchWriter</code> catches and treats as a no-op. Replays can't duplicate rows.</li>
+    <li><strong>Durable offset, restored on restart.</strong> After each successful commit the max index is
+        fsynced to <code>ConsumerOffsetStore</code> (Kernel 3.2.1 can't read its own high-water mark back).
+        On restart <code>ChronicleQueueSource</code> does <code>moveToIndex(committed+1)</code>, so the in-memory
+        <code>groupedWithin</code> buffer that a crash would otherwise drop is simply re-read and committed.</li>
+  </ol>
+  <pre><code>read (capture index) ─▶ process ─▶ groupedWithin ─▶ commit Delta @ withTransactionId(maxIndex)
+                                                          │  success
+                                                          ▼
+                                              fsync offset = maxIndex   ── restart ▶ moveToIndex(offset+1)</code></pre>
+
+  <h3>Source → Queue: at-least-once + dedup key</h3>
+  <p>
+    Each producer fsyncs its source position (<code>CheckpointStore</code>) <em>after</em> publishing, and
+    resumes from it on restart — so downtime changes are captured. Because a producer replay mints a
+    <em>new</em> Chronicle index, index-keyed Delta idempotency does not catch it; the row can land twice.
+    Every message therefore carries a stable <code>source_event_id</code> (Mongo resume token / MySQL
+    <code>file:pos:row</code>), making those rare duplicates removable downstream
+    (<code>ROW_NUMBER() … PARTITION BY source_event_id</code> or periodic compaction).
+  </p>
+
+  <div class="panel callout"><span class="lbl info">Net guarantee</span>
+    <p style="margin:8px 0 0"><strong>Exactly-once into Delta for the queue→Delta leg; at-least-once
+    source→queue, de-dupable by <code>source_event_id</code>.</strong> Closing the residual window to true
+    write-time end-to-end exactly-once needs Delta Kernel MERGE (not available in 3.2.1) — a documented
+    upgrade path, not a code gap in this layer.</p>
+  </div>
+
+  <h3>What is persisted where</h3>
+  <table>
+    <thead><tr><th>State</th><th>Where</th><th>Survives crash?</th></tr></thead>
+    <tbody>
+      <tr><td>Queued messages</td><td>Chronicle Queue (<code>data/queue/</code>)</td><td>Yes — memory-mapped on disk</td></tr>
+      <tr><td>Consumer committed offset</td><td><code>CheckpointStore</code> (<code>data/checkpoints/consumer-offset.ckpt</code>)</td><td>Yes — fsync + atomic rename</td></tr>
+      <tr><td>Producer resume positions</td><td><code>CheckpointStore</code> (per-producer <code>.ckpt</code>)</td><td>Yes — fsync + atomic rename</td></tr>
+      <tr><td>Committed Delta rows</td><td>Delta table (<code>data/delta-table/</code>)</td><td>Yes — atomic per-batch commit</td></tr>
+      <tr><td>In-flight <code>groupedWithin</code> buffer</td><td>JVM heap</td><td>No — but re-read from the queue on restart via the offset</td></tr>
+    </tbody>
+  </table>
+
+  <footer>
+    Generated architecture reference for <strong>ltapmongo</strong> ·
+    Chronicle Queue → JsonProcessor → groupedWithin → Delta Kernel, as one Pekko Streams graph.
+  </footer>
+
+</div>
+</body>
+</html>
